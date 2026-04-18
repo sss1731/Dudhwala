@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { graphqlRequest } from '../services/graphql';
 
+const ADMIN_PASSWORD = '12354';
+
 const GET_ADMIN_DATA = `
   query GetAdminData {
     customers {
@@ -27,6 +29,10 @@ const GET_ADMIN_DATA = `
     products {
       id
       name
+      description
+      price_per_unit
+      unit
+      is_active
     }
     orders {
       id
@@ -52,22 +58,63 @@ const INSERT_SOCIETY = `
   }
 `;
 
+const INSERT_PRODUCT = `
+  mutation InsertProduct($name: String!, $description: String, $price_per_unit: numeric!, $unit: String!) {
+    insert_products_one(object: {
+      name: $name, 
+      description: $description, 
+      price_per_unit: $price_per_unit, 
+      unit: $unit,
+      is_active: true
+    }) {
+      id
+      name
+      description
+      price_per_unit
+      unit
+      is_active
+    }
+  }
+`;
+
+const UPDATE_PRODUCT = `
+  mutation UpdateProduct($id: uuid!, $is_active: Boolean!) {
+    update_products_by_pk(pk_columns: {id: $id}, _set: {is_active: $is_active}) {
+      id
+      is_active
+    }
+  }
+`;
+
 export default function Admin() {
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [password, setPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  
   const [customers, setCustomers] = useState([]);
   const [subscriptions, setSubscriptions] = useState([]);
   const [orders, setOrders] = useState([]);
   const [societiesList, setSocietiesList] = useState([]);
+  const [productsList, setProductsList] = useState([]);
   const [societies, setSocieties] = useState({});
   const [products, setProducts] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [showAddSociety, setShowAddSociety] = useState(false);
+  const [showAddProduct, setShowAddProduct] = useState(false);
   const [selectedSociety, setSelectedSociety] = useState('all');
 
   const [newSociety, setNewSociety] = useState({
     name: '',
     area: '',
     city: ''
+  });
+
+  const [newProduct, setNewProduct] = useState({
+    name: '',
+    description: '',
+    price_per_unit: '',
+    unit: 'litre'
   });
 
   const fetchData = async () => {
@@ -84,6 +131,7 @@ export default function Admin() {
       setSocieties(societyMap);
       setSocietiesList(data.societies);
       setProducts(productMap);
+      setProductsList(data.products);
       setCustomers(data.customers);
       setSubscriptions(data.subscriptions);
       setOrders(data.orders || []);
@@ -95,8 +143,20 @@ export default function Admin() {
   };
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    if (isAuthenticated) {
+      fetchData();
+    }
+  }, [isAuthenticated]);
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    if (password === ADMIN_PASSWORD) {
+      setIsAuthenticated(true);
+      setAuthError('');
+    } else {
+      setAuthError('Invalid password');
+    }
+  };
 
   const handleAddSociety = async (e) => {
     e.preventDefault();
@@ -110,6 +170,59 @@ export default function Admin() {
       setError(err.message);
     }
   };
+
+  const handleAddProduct = async (e) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await graphqlRequest(INSERT_PRODUCT, {
+        ...newProduct,
+        price_per_unit: parseFloat(newProduct.price_per_unit)
+      });
+      setNewProduct({ name: '', description: '', price_per_unit: '', unit: 'litre' });
+      setShowAddProduct(false);
+      await fetchData();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const toggleProductStatus = async (productId, currentStatus) => {
+    setError(null);
+    try {
+      await graphqlRequest(UPDATE_PRODUCT, {
+        id: productId,
+        is_active: !currentStatus
+      });
+      await fetchData();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  if (!isAuthenticated) {
+    return (
+      <div className="container">
+        <div className="login-container">
+          <h1>Admin Login</h1>
+          <form onSubmit={handleLogin} className="login-form">
+            <div className="form-group">
+              <label>Password</label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter admin password"
+                required
+              />
+            </div>
+            {authError && <p className="error">{authError}</p>}
+            <button type="submit" className="btn btn-primary">Login</button>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   if (loading) return <div className="container"><p>Loading admin data...</p></div>;
   if (error) return <div className="container"><p className="error">Error: {error}</p></div>;
@@ -135,7 +248,103 @@ export default function Admin() {
 
   return (
     <div className="container">
-      <h1>Admin Dashboard</h1>
+      <div className="admin-header">
+        <h1>Admin Dashboard</h1>
+        <button 
+          className="btn btn-secondary"
+          onClick={() => setIsAuthenticated(false)}
+        >
+          Logout
+        </button>
+      </div>
+
+      <section className="admin-section">
+        <div className="section-header">
+          <h2>Products ({productsList.length})</h2>
+          <button 
+            className="btn btn-primary"
+            onClick={() => setShowAddProduct(!showAddProduct)}
+          >
+            {showAddProduct ? 'Cancel' : 'Add Product'}
+          </button>
+        </div>
+
+        {showAddProduct && (
+          <form onSubmit={handleAddProduct} className="add-society-form">
+            <div className="form-row">
+              <input
+                type="text"
+                placeholder="Product Name"
+                value={newProduct.name}
+                onChange={(e) => setNewProduct({...newProduct, name: e.target.value})}
+                required
+              />
+              <input
+                type="text"
+                placeholder="Description"
+                value={newProduct.description}
+                onChange={(e) => setNewProduct({...newProduct, description: e.target.value})}
+              />
+              <input
+                type="number"
+                step="0.01"
+                placeholder="Price per unit"
+                value={newProduct.price_per_unit}
+                onChange={(e) => setNewProduct({...newProduct, price_per_unit: e.target.value})}
+                required
+              />
+              <select
+                value={newProduct.unit}
+                onChange={(e) => setNewProduct({...newProduct, unit: e.target.value})}
+              >
+                <option value="litre">Litre</option>
+                <option value="kg">Kg</option>
+                <option value="piece">Piece</option>
+                <option value="packet">Packet</option>
+              </select>
+              <button type="submit" className="btn btn-primary">Add</button>
+            </div>
+          </form>
+        )}
+
+        <div className="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Description</th>
+                <th>Price</th>
+                <th>Unit</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {productsList.map(product => (
+                <tr key={product.id}>
+                  <td>{product.name}</td>
+                  <td>{product.description || '-'}</td>
+                  <td>₹{product.price_per_unit}</td>
+                  <td>{product.unit}</td>
+                  <td>
+                    <span className={`status ${product.is_active ? 'active' : 'inactive'}`}>
+                      {product.is_active ? 'Active' : 'Inactive'}
+                    </span>
+                  </td>
+                  <td>
+                    <button 
+                      className="btn-toggle"
+                      onClick={() => toggleProductStatus(product.id, product.is_active)}
+                    >
+                      {product.is_active ? 'Deactivate' : 'Activate'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <section className="admin-section">
         <div className="section-header">

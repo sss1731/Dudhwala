@@ -383,6 +383,28 @@ tbody tr:hover {
 }
 
 /* Admin Page Enhancements */
+.login-container {
+  max-width: 400px;
+  margin: 4rem auto;
+  background: white;
+  padding: 2rem;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.admin-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 2rem;
+}
+
 .section-header {
   display: flex;
   justify-content: space-between;
@@ -433,6 +455,22 @@ tbody tr:hover {
   border-radius: 4px;
   font-size: 1rem;
   min-width: 200px;
+}
+
+.btn-toggle {
+  padding: 0.5rem 1rem;
+  border: 1px solid #3498db;
+  background: white;
+  color: #3498db;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.875rem;
+  transition: all 0.3s;
+}
+
+.btn-toggle:hover {
+  background: #3498db;
+  color: white;
 }
 
 @media (max-width: 1024px) {
