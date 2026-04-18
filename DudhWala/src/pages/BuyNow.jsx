@@ -43,6 +43,7 @@ const INSERT_ORDER = `
       total_amount: $total_amount,
       delivery_charge: $delivery_charge,
       delivery_date: $delivery_date,
+      quantity: 1,
       status: "pending"
     }) {
       id

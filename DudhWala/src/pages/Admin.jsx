@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { graphqlRequest } from '../services/graphql';
+import React from 'react';
+import { graphqlRequest, graphqlSubscription } from '../services/graphql';
 
 const ADMIN_PASSWORD = '12354';
 
@@ -34,7 +35,22 @@ const GET_ADMIN_DATA = `
       unit
       is_active
     }
-    orders {
+    orders(order_by: {created_at: desc}) {
+      id
+      delivery_date
+      total_amount
+      delivery_charge
+      status
+      customer_id
+      items
+      created_at
+    }
+  }
+`;
+
+const SUBSCRIBE_NEW_ORDERS = `
+  subscription SubscribeNewOrders {
+    orders(order_by: {created_at: desc}, limit: 1) {
       id
       delivery_date
       total_amount
@@ -103,6 +119,9 @@ export default function Admin() {
   const [showAddSociety, setShowAddSociety] = useState(false);
   const [showAddProduct, setShowAddProduct] = useState(false);
   const [selectedSociety, setSelectedSociety] = useState('all');
+  const [notifications, setNotifications] = useState([]);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [expandedOrder, setExpandedOrder] = useState(null);
 
   const [newSociety, setNewSociety] = useState({
     name: '',
@@ -147,6 +166,50 @@ export default function Admin() {
       fetchData();
     }
   }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!isAuthenticated || customers.length === 0) return;
+    
+    // Setup subscription for new orders
+    const unsubscribe = graphqlSubscription(
+      SUBSCRIBE_NEW_ORDERS,
+      {},
+      (data) => {
+        const newOrder = data.orders[0];
+        if (newOrder && !orders.find(o => o.id === newOrder.id)) {
+          setOrders(prev => [newOrder, ...prev]);
+          
+          // Add notification
+          const customer = customers.find(c => c.id === newOrder.customer_id);
+          setNotifications(prev => [{
+            id: newOrder.id,
+            message: `New order from ${customer?.name || 'Customer'}`,
+            amount: newOrder.total_amount,
+            time: new Date(newOrder.created_at).toLocaleTimeString(),
+            read: false
+          }, ...prev]);
+          
+          // Play notification sound (optional)
+          if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification('New Order!', {
+              body: `Order of ₹${newOrder.total_amount} received`,
+              icon: '🥛'
+            });
+          }
+        }
+      },
+      (error) => {
+        console.error('Subscription error:', error);
+      }
+    );
+    
+    // Request notification permission
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission();
+    }
+    
+    return () => unsubscribe();
+  }, [isAuthenticated, customers]);
 
   const handleLogin = (e) => {
     e.preventDefault();
@@ -250,13 +313,58 @@ export default function Admin() {
     <div className="container">
       <div className="admin-header">
         <h1>Admin Dashboard</h1>
-        <button 
-          className="btn btn-secondary"
-          onClick={() => setIsAuthenticated(false)}
-        >
-          Logout
-        </button>
+        <div className="header-actions">
+          <button 
+            className="btn-notification"
+            onClick={() => setShowNotifications(!showNotifications)}
+          >
+            🔔 Notifications
+            {notifications.filter(n => !n.read).length > 0 && (
+              <span className="notification-badge">
+                {notifications.filter(n => !n.read).length}
+              </span>
+            )}
+          </button>
+          <button 
+            className="btn btn-secondary"
+            onClick={() => setIsAuthenticated(false)}
+          >
+            Logout
+          </button>
+        </div>
       </div>
+
+      {showNotifications && (
+        <div className="notifications-panel">
+          <div className="notifications-header">
+            <h3>Recent Notifications</h3>
+            <button 
+              className="btn-clear"
+              onClick={() => setNotifications(prev => prev.map(n => ({...n, read: true})))}
+            >
+              Mark all as read
+            </button>
+          </div>
+          {notifications.length === 0 ? (
+            <p className="no-notifications">No new notifications</p>
+          ) : (
+            <div className="notifications-list">
+              {notifications.map(notif => (
+                <div 
+                  key={notif.id} 
+                  className={`notification-item ${notif.read ? 'read' : 'unread'}`}
+                >
+                  <div className="notification-content">
+                    <p className="notification-message">{notif.message}</p>
+                    <p className="notification-amount">Amount: ₹{notif.amount}</p>
+                  </div>
+                  <span className="notification-time">{notif.time}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <section className="admin-section">
         <div className="section-header">
@@ -462,26 +570,65 @@ export default function Admin() {
                 <th>Delivery</th>
                 <th>Date</th>
                 <th>Status</th>
+                <th>Details</th>
               </tr>
             </thead>
             <tbody>
               {filteredOrders.map(order => {
                 const customer = customers.find(c => c.id === order.customer_id);
+                const isExpanded = expandedOrder === order.id;
                 return (
-                  <tr key={order.id}>
-                    <td>{customer?.name || 'N/A'}</td>
-                    <td>{order.items?.length || 0} items</td>
-                    <td>₹{order.total_amount}</td>
-                    <td className={order.delivery_charge === 0 ? 'free' : ''}>
-                      {order.delivery_charge === 0 ? 'FREE' : `₹${order.delivery_charge}`}
-                    </td>
-                    <td>{new Date(order.delivery_date).toLocaleDateString()}</td>
-                    <td>
-                      <span className={`status ${order.status === 'delivered' ? 'active' : 'inactive'}`}>
-                        {order.status}
-                      </span>
-                    </td>
-                  </tr>
+                  <React.Fragment key={order.id}>
+                    <tr>
+                      <td>{customer?.name || 'N/A'}</td>
+                      <td>{order.items?.length || 0} items</td>
+                      <td>₹{order.total_amount}</td>
+                      <td className={order.delivery_charge === 0 ? 'free' : ''}>
+                        {order.delivery_charge === 0 ? 'FREE' : `₹${order.delivery_charge}`}
+                      </td>
+                      <td>{new Date(order.delivery_date).toLocaleDateString()}</td>
+                      <td>
+                        <span className={`status ${order.status === 'delivered' ? 'active' : 'inactive'}`}>
+                          {order.status}
+                        </span>
+                      </td>
+                      <td>
+                        <button 
+                          className="btn-toggle"
+                          onClick={() => setExpandedOrder(isExpanded ? null : order.id)}
+                        >
+                          {isExpanded ? 'Hide' : 'View'}
+                        </button>
+                      </td>
+                    </tr>
+                    {isExpanded && (
+                      <tr className="order-details-row">
+                        <td colSpan="7">
+                          <div className="order-details">
+                            <h4>Order Items:</h4>
+                            <div className="order-items-grid">
+                              {order.items?.map((item, idx) => (
+                                <div key={`${order.id}-item-${idx}`} className="order-item-card">
+                                  <div className="item-name">{item.product_name}</div>
+                                  <div className="item-details">
+                                    <span>Qty: {item.quantity}</span>
+                                    <span>Price: ₹{item.price}</span>
+                                    <span className="item-total">Total: ₹{item.quantity * item.price}</span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="order-summary-details">
+                              <p><strong>Customer:</strong> {customer?.name}</p>
+                              <p><strong>Phone:</strong> {customer?.phone}</p>
+                              <p><strong>Address:</strong> {societies[customer?.society_id]}, Flat {customer?.flat_number}</p>
+                              <p><strong>Order Time:</strong> {new Date(order.created_at).toLocaleString()}</p>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
                 );
               })}
             </tbody>
